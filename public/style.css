@@ -343,7 +343,7 @@ input::placeholder { color: var(--muted); opacity: 0.75; }
   .bar { grid-column: 1 / -1; }
   .count { font-size: min(calc(40vw / (var(--d) * 0.62)), 44dvh); }
   .pad { gap: 16px; }
-  .minus { min-height: 52px; }
+  .minus, .guard-key { min-height: 52px; }
   .tap-hint { display: none; }
 }
 
@@ -417,3 +417,93 @@ input::placeholder { color: var(--muted); opacity: 0.75; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- locks and admin ---------- */
+
+.status[data-state="locked"] { color: var(--warn); }
+.status[data-state="locked"] .dot { background: var(--warn); }
+
+/* admin froze the count, or this phone is blocked */
+.counter.is-locked .tap,
+.counter.is-locked .minus { filter: grayscale(1); opacity: 0.4; }
+
+/* bottom row: the −1 key and this phone's screen-lock key */
+.pad-row { flex: none; display: flex; gap: 12px; }
+.pad-row .minus { flex: 1; }
+.guard-key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  min-height: 64px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--key);
+  box-shadow: 0 6px 0 var(--key-deep);
+}
+.guard-key:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--key-deep); }
+
+/* this phone's own screen lock, covering the keys */
+.pad { position: relative; }
+.guard {
+  position: absolute;
+  inset: -6px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  border-radius: 34px;
+  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  text-align: center;
+}
+.guard-title { font-size: 24px; font-weight: 800; }
+.guard-text { max-width: 26ch; color: var(--muted); font-weight: 600; }
+.hold {
+  position: relative;
+  overflow: hidden;
+  min-width: 240px;
+  min-height: 64px;
+  margin-top: 14px;
+  padding: 0 28px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 18px;
+  font-weight: 800;
+}
+.hold-fill { position: absolute; inset: 0; width: 0; background: var(--ink); opacity: 0.18; }
+.hold.holding .hold-fill { width: 100%; transition: width 800ms linear; }
+.hold-label { position: relative; }
+
+.admin-note { margin-bottom: 10px; font-size: 15px; color: var(--muted); }
+.pin-input { flex: 1; min-width: 0; letter-spacing: 0.3em; -webkit-text-security: disc; }
+.pin-input::placeholder { letter-spacing: 0; }
+.admin-tools { display: flex; flex-direction: column; gap: 6px; }
+.link-btn {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.devices .mini {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: none;
+  font-size: 14px;
+  font-weight: 700;
+}
+.devices .mini.danger { color: var(--danger); }

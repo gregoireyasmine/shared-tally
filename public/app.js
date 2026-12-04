@@ -208,11 +208,14 @@
       flushTimer: null,
       reconnectTimer: null,
       shown: null,
+      held: false, // a batch was refused because the counter is locked; resend on unlock
+      guard: false, // this phone's own screen lock
     };
     $('codeChip').textContent = code;
     $('sheetCode').textContent = code;
     $('roomName').textContent = getRecent().find((r) => r.code === code)?.name || ' ';
     show('counter');
+    setGuard(store.get('tally:guard:' + code, false) === true);
     render();
     connect(session);
     keepAwake();
@@ -296,6 +299,11 @@
     persist(s);
     saveRecent(s.code, state.name);
     render();
+    if (s.held && !state.locked) {
+      // the admin unlocked the counter: send the taps that were kept back
+      s.held = false;
+      flush();
+    }
     if (pendingInvite === s.code) {
       pendingInvite = null;
       openSheet();
@@ -314,16 +322,20 @@
     return Math.max(0, s.server.count + unsynced(s));
   }
 
+  // A key that refuses: a quick sideways shake.
+  function nope(btn) {
+    btn.classList.remove('nope');
+    void btn.offsetWidth;
+    btn.classList.add('nope');
+  }
+
   function tap(delta, btn) {
     const s = session;
     if (!s) return;
-    if (delta < 0 && shownCount(s) !== null && shownCount(s) + delta < 0) {
-      // already at zero
-      btn.classList.remove('nope');
-      void btn.offsetWidth;
-      btn.classList.add('nope');
-      return;
-    }
+    const st = s.server;
+    // this phone's screen lock, the admin's lock, or this phone being blocked
+    if (s.guard || (st && (st.locked || st.banned))) return nope(btn);
+    if (delta < 0 && shownCount(s) !== null && shownCount(s) + delta < 0) return nope(btn); // already at zero
     s.pending += delta;
     persist(s);
     render();
@@ -334,6 +346,7 @@
   async function flush() {
     const s = session;
     if (!s || s.flushing) return;
+    if (s.held && s.server && s.server.locked) return; // waiting for the admin to unlock
     clearTimeout(s.flushTimer);
     s.flushTimer = null;
 
@@ -346,6 +359,7 @@
 
     s.flushing = true;
     let ok = false;
+    let held = false;
     try {
       const batch = s.sent;
       const res = await post('/api/rooms/' + s.code + '/tap', {
@@ -356,7 +370,10 @@
       });
       if (s !== session) return;
       if (res.status === 404) return roomGone(s);
-      if (res.status >= 400 && res.status < 500) {
+      if (res.status === 423) {
+        // The counter is locked. Keep the batch; it is sent again on unlock.
+        held = true;
+      } else if (res.status >= 400 && res.status < 500) {
         // The server will never accept this batch; don't retry it forever.
         if (s.sent === batch) s.sent = null;
         persist(s);
@@ -370,7 +387,12 @@
     }
     if (s !== session) return;
 
-    if (ok) {
+    if (held) {
+      s.retries = 0;
+      s.held = true;
+      // If we haven't heard that it is locked (or it was unlocked meanwhile), ask again soon.
+      if (!s.server || !s.server.locked) s.flushTimer = setTimeout(flush, 2000);
+    } else if (ok) {
       s.retries = 0;
       if (s.pending !== 0) flush();
     } else {
@@ -410,9 +432,16 @@
     const waiting = unsynced(s);
     const status = $('status');
     let label;
-    if (s.live && st) {
+    const taps = (k) => Math.abs(k) + (Math.abs(k) === 1 ? ' tap' : ' taps');
+    if (s.live && st && st.banned) {
+      status.dataset.state = 'locked';
+      label = 'Blocked by the admin';
+    } else if (s.live && st && st.locked) {
+      status.dataset.state = 'locked';
+      label = 'Locked by the admin' + (waiting !== 0 ? ' · ' + taps(waiting) + ' waiting' : '');
+    } else if (s.live && st) {
       status.dataset.state = 'live';
-      label = st.online === 1 ? 'Only this phone connected' : st.online + ' phones connected';
+      label = st.online === 1 ? 'Only this phone' : st.online + ' phones connected';
     } else if (!st && !s.lastBeat) {
       status.dataset.state = 'connecting';
       label = 'Connecting…';
@@ -430,7 +459,15 @@
     const others = st ? st.devices.filter((d) => !d.you && (d.online || d.taps !== 0)).length : 0;
     $('mine').textContent = st && others > 0 ? 'This phone: ' + signed(mine) : ' ';
 
-    if (!$('sheet').hidden) renderDevices();
+    // locks
+    const frozen = !!(st && (st.locked || st.banned));
+    $('counter').classList.toggle('is-locked', frozen);
+    $('tapHint').textContent = st && st.banned ? 'This phone is blocked' : frozen ? 'Counting is locked' : 'Tap anywhere here';
+
+    if (!$('sheet').hidden) {
+      renderDevices();
+      renderAdmin();
+    }
   }
 
   function renderDevices() {
@@ -439,8 +476,9 @@
     ul.textContent = '';
     if (!s || !s.server) return;
     const waiting = unsynced(s);
+    const isAdmin = s.server.hasPin && !!getPin(s);
     const list = s.server.devices
-      .filter((d) => d.you || d.online || d.taps !== 0)
+      .filter((d) => d.you || d.online || d.taps !== 0 || d.banned)
       .sort((a, b) => (b.you - a.you) || (b.online - a.online) || (a.n - b.n));
     for (const d of list) {
       const li = document.createElement('li');
@@ -460,13 +498,160 @@
         em.textContent = ' · away';
         who.append(em);
       }
+      if (d.banned) {
+        const em = document.createElement('em');
+        em.textContent = ' · blocked';
+        who.append(em);
+      }
       const num = document.createElement('span');
       num.className = 'n';
       num.textContent = signed(d.taps + (d.you ? waiting : 0));
       li.append(dot, who, num);
+      if (isAdmin && !d.you) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = d.banned ? 'mini' : 'mini danger';
+        btn.textContent = d.banned ? 'Unblock' : 'Block';
+        btn.addEventListener('click', () => admin(d.banned ? 'unban' : 'ban', { n: d.n }));
+        li.append(btn);
+      }
       ul.append(li);
     }
   }
+
+  // ---------- admin: PIN, lock, block ----------
+  //
+  // The first PIN set on a counter makes its holder the admin. A phone where
+  // the PIN was entered remembers it and sends it with every admin action;
+  // the server checks it each time.
+
+  const pinKey = (s) => 'tally:pin:' + s.code;
+  const getPin = (s) => store.get(pinKey(s), '');
+
+  async function admin(op, extra) {
+    const s = session;
+    if (!s) return false;
+    const body = Object.assign({ deviceId, op, pin: getPin(s) }, extra);
+    try {
+      const res = await post('/api/rooms/' + s.code + '/admin', body);
+      const data = await res.json().catch(() => ({}));
+      if (s !== session) return false;
+      if (res.ok) {
+        applyState(s, data);
+        renderDevices();
+        renderAdmin();
+        return true;
+      }
+      if (data.error === 'Wrong PIN' && !(extra && extra.pin)) store.remove(pinKey(s)); // the PIN we remembered is no longer right
+      toast(data.error || 'That did not work');
+    } catch {
+      toast('No connection');
+    }
+    renderDevices();
+    renderAdmin();
+    return false;
+  }
+
+  function renderAdmin() {
+    const s = session;
+    const st = s && s.server;
+    if (!st) return;
+    const isAdmin = st.hasPin && !!getPin(s);
+    let note;
+    if (st.banned) note = 'This phone has been blocked by the admin. It can watch the count but not change it.';
+    else if (!st.hasPin) note = 'No admin yet. Set a PIN (4 to 8 digits) to be able to lock counting and block phones.';
+    else if (!isAdmin) note = 'Enter the admin PIN to lock counting or block phones.';
+    else note = st.locked ? 'Counting is locked for everyone.' : 'This phone is in admin mode.';
+    $('adminNote').textContent = note;
+    $('pinForm').hidden = st.banned || isAdmin;
+    $('pinBtn').textContent = st.hasPin ? 'Enter' : 'Set PIN';
+    $('adminTools').hidden = st.banned || !isAdmin;
+    $('lockBtn').textContent = st.locked ? 'Unlock counting' : 'Lock counting';
+    $('lockBtn').classList.toggle('primary', !!st.locked);
+    // the count can't be changed while locked, and a blocked phone can't change anything
+    $('resetBtn').hidden = st.locked || st.banned;
+    $('renameField').hidden = st.banned;
+  }
+
+  $('pinForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const s = session;
+    const pin = $('pinInput').value.trim();
+    if (!s || !s.server) return;
+    if (!/^\d{4,8}$/.test(pin)) {
+      toast('The PIN must be 4 to 8 digits');
+      return;
+    }
+    const ok = await admin(s.server.hasPin ? 'check' : 'setPin', { pin });
+    if (ok && s === session) {
+      store.set(pinKey(s), pin);
+      $('pinInput').value = '';
+      renderDevices();
+      renderAdmin();
+    }
+  });
+  $('pinInput').addEventListener('input', () => {
+    $('pinInput').value = $('pinInput').value.replace(/\D/g, '');
+  });
+
+  $('lockBtn').addEventListener('click', () => {
+    const s = session;
+    if (s && s.server) admin(s.server.locked ? 'unlock' : 'lock');
+  });
+
+  $('adminOut').addEventListener('click', () => {
+    const s = session;
+    if (!s) return;
+    store.remove(pinKey(s));
+    renderDevices();
+    renderAdmin();
+  });
+
+  // ---------- this phone's screen lock ----------
+  //
+  // Stops stray taps (phone in a hand or pocket). Purely local: other phones
+  // are not affected. Unlocking needs a deliberate press-and-hold.
+
+  function setGuard(on) {
+    const s = session;
+    if (!s) return;
+    s.guard = on;
+    store.set('tally:guard:' + s.code, on);
+    $('guard').hidden = !on;
+    $('guardBtn').classList.toggle('active', on);
+  }
+
+  $('guardBtn').addEventListener('click', () => {
+    if (session) setGuard(!session.guard);
+  });
+
+  (() => {
+    const btn = $('guardOff');
+    let timer = null;
+    const cancel = () => {
+      clearTimeout(timer);
+      timer = null;
+      btn.classList.remove('holding');
+    };
+    const start = () => {
+      cancel();
+      btn.classList.add('holding');
+      timer = setTimeout(() => {
+        cancel();
+        setGuard(false);
+        if (navigator.vibrate) navigator.vibrate(30);
+      }, 800);
+    };
+    btn.addEventListener('pointerdown', start);
+    btn.addEventListener('pointerup', cancel);
+    btn.addEventListener('pointercancel', cancel);
+    btn.addEventListener('pointerleave', cancel);
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    // keyboard: holding isn't practical, a deliberate Enter/Space is enough
+    btn.addEventListener('click', (e) => {
+      if (e.detail === 0) setGuard(false);
+    });
+  })();
 
   // ---------- the keys ----------
 
@@ -549,8 +734,10 @@
     $('labelInput').value = getLabel();
     $('renameInput').value = s.server ? s.server.name : '';
     disarmReset();
+    $('pinInput').value = '';
     $('sheet').hidden = false;
     renderDevices();
+    renderAdmin();
     const url = (await getShareBase()) + '/c/' + s.code;
     if (s !== session) return;
     $('shareUrl').textContent = url;

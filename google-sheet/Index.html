@@ -350,7 +350,7 @@ input::placeholder { color: var(--muted); opacity: 0.75; }
   .bar { grid-column: 1 / -1; }
   .count { font-size: min(calc(40vw / (var(--d) * 0.62)), 44dvh); }
   .pad { gap: 16px; }
-  .minus { min-height: 52px; }
+  .minus, .guard-key { min-height: 52px; }
   .tap-hint { display: none; }
 }
 
@@ -425,6 +425,96 @@ input::placeholder { color: var(--muted); opacity: 0.75; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
+/* ---------- locks and admin ---------- */
+
+.status[data-state="locked"] { color: var(--warn); }
+.status[data-state="locked"] .dot { background: var(--warn); }
+
+/* admin froze the count, or this phone is blocked */
+.counter.is-locked .tap,
+.counter.is-locked .minus { filter: grayscale(1); opacity: 0.4; }
+
+/* bottom row: the −1 key and this phone's screen-lock key */
+.pad-row { flex: none; display: flex; gap: 12px; }
+.pad-row .minus { flex: 1; }
+.guard-key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  min-height: 64px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--key);
+  box-shadow: 0 6px 0 var(--key-deep);
+}
+.guard-key:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--key-deep); }
+
+/* this phone's own screen lock, covering the keys */
+.pad { position: relative; }
+.guard {
+  position: absolute;
+  inset: -6px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  border-radius: 34px;
+  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  text-align: center;
+}
+.guard-title { font-size: 24px; font-weight: 800; }
+.guard-text { max-width: 26ch; color: var(--muted); font-weight: 600; }
+.hold {
+  position: relative;
+  overflow: hidden;
+  min-width: 240px;
+  min-height: 64px;
+  margin-top: 14px;
+  padding: 0 28px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 18px;
+  font-weight: 800;
+}
+.hold-fill { position: absolute; inset: 0; width: 0; background: var(--ink); opacity: 0.18; }
+.hold.holding .hold-fill { width: 100%; transition: width 800ms linear; }
+.hold-label { position: relative; }
+
+.admin-note { margin-bottom: 10px; font-size: 15px; color: var(--muted); }
+.pin-input { flex: 1; min-width: 0; letter-spacing: 0.3em; -webkit-text-security: disc; }
+.pin-input::placeholder { letter-spacing: 0; }
+.admin-tools { display: flex; flex-direction: column; gap: 6px; }
+.link-btn {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.devices .mini {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: none;
+  font-size: 14px;
+  font-weight: 700;
+}
+.devices .mini.danger { color: var(--danger); }
+
 /* ---------- Google Sheets edition ---------- */
 .bar { margin: 0; gap: 10px; min-height: 52px; }
 .code-chip { margin-right: 0; font-family: var(--font); letter-spacing: 0; }
@@ -453,11 +543,24 @@ input::placeholder { color: var(--muted); opacity: 0.75; }
 
     <section class="pad">
       <button id="plusBtn" class="tap" type="button" aria-label="Add one">
-        <span class="tap-face"><span class="tap-plus" aria-hidden="true">+1</span><span class="tap-hint">Tap anywhere here</span></span>
+        <span class="tap-face"><span class="tap-plus" aria-hidden="true">+1</span><span id="tapHint" class="tap-hint">Tap anywhere here</span></span>
       </button>
-      <button id="minusBtn" class="minus" type="button" aria-label="Subtract one">
-        <span aria-hidden="true">−1</span><small>exit / undo</small>
-      </button>
+      <div class="pad-row">
+        <button id="minusBtn" class="minus" type="button" aria-label="Subtract one">
+          <span aria-hidden="true">−1</span><small>exit / undo</small>
+        </button>
+        <button id="guardBtn" class="guard-key" type="button" aria-label="Lock this phone's screen against accidental taps">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
+      <!-- per-phone screen lock against accidental taps -->
+      <div id="guard" class="guard" hidden>
+        <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <p class="guard-title">Screen locked</p>
+        <p class="guard-text">Taps on this phone are ignored until you unlock it.</p>
+        <button id="guardOff" class="hold" type="button"><span class="hold-fill" aria-hidden="true"></span><span class="hold-label">Hold to unlock</span></button>
+      </div>
     </section>
   </main>
 
@@ -489,7 +592,19 @@ input::placeholder { color: var(--muted); opacity: 0.75; }
       <h3>Phones on this counter</h3>
       <ul id="deviceList" class="devices"></ul>
 
-      <label class="field">
+      <h3>Admin</h3>
+      <p id="adminNote" class="admin-note"></p>
+      <form id="pinForm" class="join-row" autocomplete="off">
+        <input id="pinInput" class="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+               placeholder="PIN" autocomplete="off" aria-label="Admin PIN">
+        <button id="pinBtn" class="btn" type="submit">Set PIN</button>
+      </form>
+      <div id="adminTools" class="admin-tools" hidden>
+        <button id="lockBtn" class="btn" type="button">Lock counting</button>
+        <button id="adminOut" class="link-btn" type="button">Leave admin mode on this phone</button>
+      </div>
+
+      <label id="renameField" class="field">
         <span>Counter name</span>
         <input id="renameInput" type="text" maxlength="40" enterkeyhint="done" autocomplete="off">
       </label>
@@ -2897,6 +3012,8 @@ var qrcode = function() {
     lastChange: Date.now(),
     staleStreak: 0,
     shown: null,
+    held: false, // a batch was refused because the counter is locked; resend on unlock
+    guard: false, // this phone's own screen lock
   };
 
   function persist() {
@@ -2915,6 +3032,11 @@ var qrcode = function() {
     if (s.sent && state.ack >= s.sent.seq) s.sent = null;
     persist();
     render();
+    if (s.held && !state.locked) {
+      // the admin unlocked the counter: send the taps that were kept back
+      s.held = false;
+      flush();
+    }
   }
 
   // Taps of ours the sheet hasn't counted yet.
@@ -2929,14 +3051,19 @@ var qrcode = function() {
     return Math.max(0, s.server.count + unsynced());
   }
 
+  // A key that refuses: a quick sideways shake.
+  function nope(btn) {
+    btn.classList.remove('nope');
+    void btn.offsetWidth;
+    btn.classList.add('nope');
+  }
+
   function tap(delta, btn) {
+    const st = s.server;
+    // this phone's screen lock, the admin's lock, or this phone being blocked
+    if (s.guard || (st && (st.locked || st.banned))) return nope(btn);
     const now = shownCount();
-    if (delta < 0 && now !== null && now + delta < 0) {
-      btn.classList.remove('nope'); // already at zero
-      void btn.offsetWidth;
-      btn.classList.add('nope');
-      return;
-    }
+    if (delta < 0 && now !== null && now + delta < 0) return nope(btn); // already at zero
     s.pending += delta;
     s.lastChange = Date.now();
     persist();
@@ -2949,6 +3076,7 @@ var qrcode = function() {
 
   async function flush() {
     if (s.flushing) return;
+    if (s.held && s.server && s.server.locked) return; // waiting for the admin to unlock
     clearTimeout(s.flushTimer);
     s.flushTimer = null;
 
@@ -2962,13 +3090,19 @@ var qrcode = function() {
     s.flushing = true;
     const batch = s.sent;
     let ok = false;
+    let held = false;
     try {
       const state = await run('apiTap', deviceId, getLabel(), batch.seq, batch.delta);
       s.live = true;
-      if (state && state.error) {
-        // The sheet will never accept this batch; don't retry it forever.
+      if (state && state.error === 'locked') {
+        // The counter is locked. Keep the batch; it is sent again on unlock.
+        if (state.state) applyState(state.state);
+        held = true;
+      } else if (state && state.error) {
+        // This batch will never be accepted (e.g. the phone is blocked); don't retry it forever.
         if (s.sent === batch) s.sent = null;
         persist();
+        if (state.state) applyState(state.state);
         ok = true;
       } else {
         applyState(state);
@@ -2980,7 +3114,10 @@ var qrcode = function() {
     s.tried = true;
     s.flushing = false;
 
-    if (ok) {
+    if (held) {
+      s.retries = 0;
+      s.held = true;
+    } else if (ok) {
       s.retries = 0;
       if (s.pending !== 0) flush();
     } else {
@@ -3039,9 +3176,16 @@ var qrcode = function() {
     const waiting = unsynced();
     const status = $('status');
     let label;
-    if (s.live && st) {
+    const taps = (k) => Math.abs(k) + (Math.abs(k) === 1 ? ' tap' : ' taps');
+    if (s.live && st && st.banned) {
+      status.dataset.state = 'locked';
+      label = 'Blocked by the admin';
+    } else if (s.live && st && st.locked) {
+      status.dataset.state = 'locked';
+      label = 'Locked by the admin' + (waiting !== 0 ? ' \u00b7 ' + taps(waiting) + ' waiting' : '');
+    } else if (s.live && st) {
       status.dataset.state = 'live';
-      label = st.online <= 1 ? 'Only this phone connected' : st.online + ' phones connected';
+      label = st.online <= 1 ? 'Only this phone' : st.online + ' phones connected';
     } else if (!s.tried) {
       status.dataset.state = 'connecting';
       label = 'Connecting…';
@@ -3058,7 +3202,15 @@ var qrcode = function() {
     const others = st ? st.devices.filter((d) => !d.you && (d.online || d.taps !== 0)).length : 0;
     $('mine').textContent = st && others > 0 ? 'This phone: ' + signed(mine) : ' ';
 
-    if (!$('sheet').hidden) renderDevices();
+    // locks
+    const frozen = !!(st && (st.locked || st.banned));
+    $('counter').classList.toggle('is-locked', frozen);
+    $('tapHint').textContent = st && st.banned ? 'This phone is blocked' : frozen ? 'Counting is locked' : 'Tap anywhere here';
+
+    if (!$('sheet').hidden) {
+      renderDevices();
+      renderAdmin();
+    }
   }
 
   function renderDevices() {
@@ -3067,7 +3219,7 @@ var qrcode = function() {
     if (!s.server) return;
     const waiting = unsynced();
     const list = s.server.devices
-      .filter((d) => d.you || d.online || d.taps !== 0)
+      .filter((d) => d.you || d.online || d.taps !== 0 || d.banned)
       .sort((a, b) => (b.you - a.you) || (b.online - a.online) || (a.n - b.n));
     if (!list.some((d) => d.you)) {
       // this phone gets its row in the sheet with its first tap
@@ -3084,10 +3236,23 @@ var qrcode = function() {
       const em = document.createElement('em');
       em.textContent = d.you ? ' (this phone)' : d.online ? '' : ' · away';
       who.append(em);
+      if (d.banned) {
+        const blocked = document.createElement('em');
+        blocked.textContent = ' \u00b7 blocked';
+        who.append(blocked);
+      }
       const num = document.createElement('span');
       num.className = 'n';
       num.textContent = signed(d.taps + (d.you ? waiting : 0));
       li.append(dot, who, num);
+      if (isAdmin() && !d.you && d.n > 0) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = d.banned ? 'mini' : 'mini danger';
+        btn.textContent = d.banned ? 'Unblock' : 'Block';
+        btn.addEventListener('click', () => admin(d.banned ? 'unban' : 'ban', undefined, d.n));
+        li.append(btn);
+      }
       ul.append(li);
     }
   }
@@ -3115,6 +3280,135 @@ var qrcode = function() {
 
   bindKey($('plusBtn'), 1);
   bindKey($('minusBtn'), -1);
+
+  // ---------- admin: PIN, lock, block ----------
+  //
+  // The first PIN set on the counter makes its holder the admin. A phone
+  // where the PIN was entered remembers it and sends it with every admin
+  // action; the script checks it each time.
+
+  const getPin = () => store.get('tally:pin', '');
+  const isAdmin = () => !!(s.server && s.server.hasPin && getPin());
+
+  async function admin(op, pin, n) {
+    let ok = false;
+    try {
+      const res = await run('apiAdmin', deviceId, pin === undefined ? getPin() : pin, op, n === undefined ? null : n);
+      if (res && res.error) {
+        if (res.state) applyState(res.state);
+        if (res.error === 'Wrong PIN' && pin === undefined) store.set('tally:pin', ''); // the PIN we remembered is no longer right
+        toast(res.error);
+      } else {
+        applyState(res);
+        ok = true;
+      }
+    } catch (e) {
+      toast('No connection');
+    }
+    renderDevices();
+    renderAdmin();
+    return ok;
+  }
+
+  function renderAdmin() {
+    const st = s.server;
+    if (!st) return;
+    const adminHere = isAdmin();
+    let note;
+    if (st.banned) note = 'This phone has been blocked by the admin. It can watch the count but not change it.';
+    else if (!st.hasPin) note = 'No admin yet. Set a PIN (4 to 8 digits) to be able to lock counting and block phones.';
+    else if (!adminHere) note = 'Enter the admin PIN to lock counting or block phones.';
+    else note = st.locked ? 'Counting is locked for everyone.' : 'This phone is in admin mode.';
+    $('adminNote').textContent = note;
+    $('pinForm').hidden = st.banned || adminHere;
+    $('pinBtn').textContent = st.hasPin ? 'Enter' : 'Set PIN';
+    $('adminTools').hidden = st.banned || !adminHere;
+    $('lockBtn').textContent = st.locked ? 'Unlock counting' : 'Lock counting';
+    $('lockBtn').classList.toggle('primary', !!st.locked);
+    // the count can't be changed while locked, and a blocked phone can't change anything
+    $('resetBtn').hidden = st.locked || st.banned;
+    $('renameField').hidden = st.banned;
+  }
+
+  $('pinForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = $('pinInput').value.trim();
+    if (!s.server) return;
+    if (!/^\d{4,8}$/.test(pin)) {
+      toast('The PIN must be 4 to 8 digits');
+      return;
+    }
+    const btn = $('pinBtn');
+    btn.disabled = true;
+    const ok = await admin(s.server.hasPin ? 'check' : 'setPin', pin);
+    btn.disabled = false;
+    if (ok) {
+      store.set('tally:pin', pin);
+      $('pinInput').value = '';
+      renderDevices();
+      renderAdmin();
+    }
+  });
+  $('pinInput').addEventListener('input', () => {
+    $('pinInput').value = $('pinInput').value.replace(/\D/g, '');
+  });
+
+  $('lockBtn').addEventListener('click', async () => {
+    if (!s.server) return;
+    const btn = $('lockBtn');
+    btn.disabled = true;
+    await admin(s.server.locked ? 'unlock' : 'lock');
+    btn.disabled = false;
+  });
+
+  $('adminOut').addEventListener('click', () => {
+    store.set('tally:pin', '');
+    renderDevices();
+    renderAdmin();
+  });
+
+  // ---------- this phone's screen lock ----------
+  //
+  // Stops stray taps (phone in a hand or pocket). Purely local: other phones
+  // are not affected. Unlocking needs a deliberate press-and-hold.
+
+  function setGuard(on) {
+    s.guard = on;
+    store.set('tally:guard', on);
+    $('guard').hidden = !on;
+  }
+
+  $('guardBtn').addEventListener('click', () => setGuard(!s.guard));
+
+  (() => {
+    const btn = $('guardOff');
+    let timer = null;
+    const cancel = () => {
+      clearTimeout(timer);
+      timer = null;
+      btn.classList.remove('holding');
+    };
+    const start = () => {
+      cancel();
+      btn.classList.add('holding');
+      timer = setTimeout(() => {
+        cancel();
+        setGuard(false);
+        try {
+          if (navigator.vibrate) navigator.vibrate(30);
+        } catch (e) { /* not allowed here */ }
+      }, 800);
+    };
+    btn.addEventListener('pointerdown', start);
+    btn.addEventListener('pointerup', cancel);
+    btn.addEventListener('pointercancel', cancel);
+    btn.addEventListener('pointerleave', cancel);
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    // keyboard: holding isn't practical, a deliberate Enter/Space is enough
+    btn.addEventListener('click', (e) => {
+      if (e.detail === 0) setGuard(false);
+    });
+  })();
 
   // ---------- invite / settings sheet ----------
 
@@ -3157,7 +3451,9 @@ var qrcode = function() {
     $('renameInput').value = s.server ? s.server.name : '';
     disarmReset();
     $('sheet').hidden = false;
+    $('pinInput').value = '';
     renderDevices();
+    renderAdmin();
     renderInvite();
   }
 
@@ -3240,9 +3536,15 @@ var qrcode = function() {
     try {
       s.pending = 0;
       persist();
-      applyState(await run('apiReset', deviceId));
-      closeSheet();
-      toast('Count reset to 0');
+      const res = await run('apiReset', deviceId);
+      if (res && res.error) {
+        if (res.state) applyState(res.state);
+        toast(res.error === 'locked' ? 'Unlock counting first' : 'This phone is blocked');
+      } else {
+        applyState(res);
+        closeSheet();
+        toast('Count reset to 0');
+      }
     } catch (e) {
       toast('Could not reset. Check the connection.');
     }
@@ -3262,6 +3564,7 @@ var qrcode = function() {
     }
   });
 
+  setGuard(store.get('tally:guard', false) === true);
   render();
   poll();
   flush();

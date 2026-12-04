@@ -49,11 +49,16 @@ function apiTap(deviceId, label, seq, delta) {
   if (!isInt_(seq) || seq < 1 || !isInt_(delta) || Math.abs(delta) > 100000) return { error: 'Bad tap' };
 
   var logRow = null;
+  var refused = null;
   var st = withLock_(function () {
     var st = load_();
     var phone = phoneFor_(st, deviceId, label);
     if (!phone) return null;
-    if (seq > phone.seq) {
+    if (seq > phone.seq && (phone.banned || st.locked)) {
+      // 'banned': the phone should throw these taps away. 'locked': it should
+      // keep them and send them again once the admin unlocks the counter.
+      refused = phone.banned ? 'banned' : 'locked';
+    } else if (seq > phone.seq) {
       var next = Math.max(0, st.count + delta); // the count never goes below zero
       var applied = next - st.count;
       phone.seq = seq;
@@ -71,14 +76,18 @@ function apiTap(deviceId, label, seq, delta) {
   // The tap is counted and other phones can already see it. Only now write
   // the log row, so the spreadsheet never slows the counter down.
   if (logRow) log_(st, logRow);
+  if (refused) return { error: refused, state: view_(st, deviceId) };
   return view_(st, deviceId);
 }
 
 /** Set every count back to zero. The log keeps its history. */
 function apiReset(deviceId) {
   if (!validId_(deviceId)) return { error: 'Bad device' };
+  var refused = null;
   var st = withLock_(function () {
     var st = load_();
+    refused = refusal_(st, deviceId, true);
+    if (refused) return st;
     st.phones.forEach(function (p) {
       if (p.taps !== 0) {
         p.taps = 0;
@@ -90,6 +99,7 @@ function apiReset(deviceId) {
     save_(st);
     return st;
   });
+  if (refused) return { error: refused, state: view_(st, deviceId) };
   log_(st, [new Date(), 'Reset', '', 0, '']);
   return view_(st, deviceId);
 }
@@ -99,7 +109,7 @@ function apiLabel(deviceId, label) {
   if (!validId_(deviceId)) return { error: 'Bad device' };
   var st = withLock_(function () {
     var st = load_();
-    if (!phoneFor_(st, deviceId, label)) return null;
+    if (!phoneFor_(st, deviceId, label)) return null; // (a blocked phone's name is left as it is)
     save_(st);
     return st;
   });
@@ -113,8 +123,11 @@ function apiRename(deviceId, name) {
   var clean = cleanText_(name, 40);
   if (!clean) return { error: 'Name is empty' };
   var renamed = false;
+  var refused = null;
   var st = withLock_(function () {
     var st = load_();
+    refused = refusal_(st, deviceId, false);
+    if (refused) return st;
     if (st.name !== clean) {
       st.name = clean;
       st.nameChanged = true;
@@ -129,14 +142,128 @@ function apiRename(deviceId, name) {
       SpreadsheetApp.openById(st.sheetId).rename(clean + LOG_SUFFIX);
     } catch (e) { /* the counter's own name is what matters */ }
   }
+  if (refused) return { error: refused, state: view_(st, deviceId) };
   return view_(st, deviceId);
+}
+
+/**
+ * Admin actions. The first PIN set on the counter makes its holder the admin;
+ * after that every admin action must carry the PIN.
+ *   setPin           choose the PIN (only while none is set)
+ *   check            is this PIN right?
+ *   lock / unlock    freeze or release the count for everyone
+ *   ban / unban      block or unblock one phone, given by its number (n)
+ */
+function apiAdmin(deviceId, pin, op, n) {
+  if (!validId_(deviceId)) return { error: 'Bad device' };
+  var err = null;
+  var logRow = null;
+  var st = withLock_(function () {
+    var st = load_();
+    var me = phoneFor_(st, deviceId, '');
+    if (!me) {
+      err = 'Too many phones';
+    } else if (op === 'setPin') {
+      if (st.hasPin) err = 'An admin PIN is already set';
+      else if (me.banned) err = 'This phone is blocked';
+      else if (!validPin_(pin)) err = 'The PIN must be 4 to 8 digits';
+      else {
+        st.pinSalt = Utilities.getUuid();
+        st.pinHash = hashPin_(pin, st.pinSalt);
+        st.hasPin = true;
+        st.pinChanged = true;
+        st.changed = true;
+      }
+    } else if (!st.hasPin) {
+      err = 'Set an admin PIN first';
+    } else if (tooManyPinFails_()) {
+      err = 'Too many wrong PINs. Try again in a few minutes.';
+    } else if (!validPin_(pin) || hashPin_(pin, st.pinSalt) !== st.pinHash) {
+      notePinFail_();
+      err = 'Wrong PIN';
+    } else if (op === 'check') {
+      // nothing to do: the PIN is right
+    } else if (op === 'lock' || op === 'unlock') {
+      var lock = op === 'lock';
+      if (st.locked !== lock) {
+        st.locked = lock;
+        st.lockChanged = true;
+        st.changed = true;
+        logRow = [new Date(), lock ? 'Locked' : 'Unlocked', '', st.count, ''];
+      }
+    } else if (op === 'ban' || op === 'unban') {
+      var ban = op === 'ban';
+      var target = null;
+      st.phones.forEach(function (p) {
+        if (p.n === n) target = p;
+      });
+      if (!target) err = 'No such phone';
+      else if (target === me && ban) err = 'You cannot block your own phone';
+      else if (target.banned !== ban) {
+        target.banned = ban;
+        target.dirty = true;
+        logRow = [new Date(), (ban ? 'Blocked: ' : 'Unblocked: ') + target.label, '', st.count, target.taps];
+      }
+    } else {
+      err = 'Unknown admin action';
+    }
+    save_(st);
+    return st;
+  });
+  if (logRow) log_(st, logRow);
+  if (err) return { error: err, state: view_(st, deviceId) };
+  return view_(st, deviceId);
+}
+
+/** Why this phone may not change the counter right now, or null if it may. */
+function refusal_(st, deviceId, changesCount) {
+  var banned = st.phones.some(function (p) { return p.id === deviceId && p.banned; });
+  if (banned) return 'banned';
+  if (changesCount && st.locked) return 'locked';
+  return null;
+}
+
+// ---------- admin PIN ----------
+
+var MAX_PIN_FAILS = 8; // wrong PINs allowed...
+var PIN_WINDOW_SECONDS = 300; // ...within this time
+
+function validPin_(pin) {
+  return typeof pin === 'string' && /^\d{4,8}$/.test(pin);
+}
+
+/** The PIN is never stored, only a salted hash of it. */
+function hashPin_(pin, salt) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + pin);
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+function pinFails_() {
+  var cutoff = Date.now() - PIN_WINDOW_SECONDS * 1000;
+  try {
+    return (JSON.parse(CacheService.getScriptCache().get('pinfails') || '[]') || []).filter(function (t) { return t > cutoff; });
+  } catch (e) {
+    return [];
+  }
+}
+
+function tooManyPinFails_() {
+  return pinFails_().length >= MAX_PIN_FAILS;
+}
+
+function notePinFail_() {
+  var fails = pinFails_();
+  fails.push(Date.now());
+  CacheService.getScriptCache().put('pinfails', JSON.stringify(fails), PIN_WINDOW_SECONDS);
 }
 
 // ---------- the count (script storage) ----------
 //
 // Script properties used:
 //   count, rev, name          the total, a change counter, the counter's name
-//   p:<device id>             one per phone: { n, label, taps, seq }
+//   p:<device id>             one per phone: { n, label, taps, seq, banned }
+//   locked                    '1' while the admin has frozen the count
+//   pinSalt, pinHash          the admin PIN, salted and hashed
 //   sheetId, sheetUrl         the log spreadsheet
 //   logq:<rev>                log rows that could not be written yet
 
@@ -158,7 +285,7 @@ function load_() {
     if (key.indexOf('p:') === 0) {
       try {
         var p = JSON.parse(props[key]);
-        phones.push({ id: key.slice(2), n: toInt_(p.n), label: String(p.label || ''), taps: toInt_(p.taps), seq: toInt_(p.seq) });
+        phones.push({ id: key.slice(2), n: toInt_(p.n), label: String(p.label || ''), taps: toInt_(p.taps), seq: toInt_(p.seq), banned: !!p.banned });
       } catch (e) { /* skip an unreadable entry */ }
     } else if (key.indexOf('logq:') === 0) {
       stuck.push(key);
@@ -169,6 +296,10 @@ function load_() {
     name: props.name || DEFAULT_NAME,
     count: Math.max(0, toInt_(props.count)),
     rev: toInt_(props.rev),
+    locked: props.locked === '1',
+    hasPin: !!props.pinHash,
+    pinSalt: props.pinSalt || '',
+    pinHash: props.pinHash || '',
     sheetId: props.sheetId || '',
     sheetUrl: props.sheetUrl || '',
     phones: phones,
@@ -187,9 +318,9 @@ function phoneFor_(st, deviceId, label) {
   });
   if (!phone) {
     if (st.phones.length >= MAX_PHONES) return null;
-    phone = { id: deviceId, n: highest + 1, label: clean || 'Phone ' + (highest + 1), taps: 0, seq: 0, dirty: true };
+    phone = { id: deviceId, n: highest + 1, label: clean || 'Phone ' + (highest + 1), taps: 0, seq: 0, banned: false, dirty: true };
     st.phones.push(phone);
-  } else if (clean && clean !== phone.label) {
+  } else if (clean && clean !== phone.label && !phone.banned) {
     phone.label = clean;
     phone.dirty = true;
   }
@@ -203,7 +334,7 @@ function save_(st) {
   st.phones.forEach(function (p) {
     if (!p.dirty) return;
     changed = true;
-    set['p:' + p.id] = JSON.stringify({ n: p.n, label: p.label, taps: p.taps, seq: p.seq });
+    set['p:' + p.id] = JSON.stringify({ n: p.n, label: p.label, taps: p.taps, seq: p.seq, banned: !!p.banned });
     delete p.dirty;
   });
   delete st.changed;
@@ -212,7 +343,14 @@ function save_(st) {
   set.count = String(st.count);
   set.rev = String(st.rev);
   if (st.nameChanged) set.name = st.name;
+  if (st.lockChanged) set.locked = st.locked ? '1' : '';
+  if (st.pinChanged) {
+    set.pinSalt = st.pinSalt;
+    set.pinHash = st.pinHash;
+  }
   delete st.nameChanged;
+  delete st.lockChanged;
+  delete st.pinChanged;
   PropertiesService.getScriptProperties().setProperties(set);
 }
 
@@ -301,9 +439,13 @@ function writeStuck_(sheet) {
 function view_(st, deviceId) {
   var online = touchOnline_(deviceId);
   var ack = 0;
+  var banned = false;
   var devices = st.phones.map(function (p) {
-    if (p.id === deviceId) ack = p.seq;
-    return { n: p.n, label: p.label, taps: p.taps, online: !!online[p.id], you: p.id === deviceId };
+    if (p.id === deviceId) {
+      ack = p.seq;
+      banned = !!p.banned;
+    }
+    return { n: p.n, label: p.label, taps: p.taps, online: !!online[p.id], you: p.id === deviceId, banned: !!p.banned };
   });
   return {
     name: st.name,
@@ -311,6 +453,9 @@ function view_(st, deviceId) {
     logUrl: st.sheetUrl,
     count: st.count,
     rev: st.rev,
+    locked: st.locked, // the admin froze the count
+    hasPin: st.hasPin,
+    banned: banned, // this phone was blocked by the admin
     ack: ack, // highest batch from this phone that has been counted
     online: Object.keys(online).length,
     devices: devices,

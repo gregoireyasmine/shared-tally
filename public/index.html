@@ -69,11 +69,24 @@
 
     <section class="pad">
       <button id="plusBtn" class="tap" type="button" aria-label="Add one">
-        <span class="tap-face"><span class="tap-plus" aria-hidden="true">+1</span><span class="tap-hint">Tap anywhere here</span></span>
+        <span class="tap-face"><span class="tap-plus" aria-hidden="true">+1</span><span id="tapHint" class="tap-hint">Tap anywhere here</span></span>
       </button>
-      <button id="minusBtn" class="minus" type="button" aria-label="Subtract one">
-        <span aria-hidden="true">−1</span><small>exit / undo</small>
-      </button>
+      <div class="pad-row">
+        <button id="minusBtn" class="minus" type="button" aria-label="Subtract one">
+          <span aria-hidden="true">−1</span><small>exit / undo</small>
+        </button>
+        <button id="guardBtn" class="guard-key" type="button" aria-label="Lock this phone's screen against accidental taps">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
+      <!-- per-phone screen lock against accidental taps -->
+      <div id="guard" class="guard" hidden>
+        <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M7 11V8a5 5 0 0110 0v3M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <p class="guard-title">Screen locked</p>
+        <p class="guard-text">Taps on this phone are ignored until you unlock it.</p>
+        <button id="guardOff" class="hold" type="button"><span class="hold-fill" aria-hidden="true"></span><span class="hold-label">Hold to unlock</span></button>
+      </div>
     </section>
   </main>
 
@@ -117,7 +130,19 @@
       <h3>Phones on this counter</h3>
       <ul id="deviceList" class="devices"></ul>
 
-      <label class="field">
+      <h3>Admin</h3>
+      <p id="adminNote" class="admin-note"></p>
+      <form id="pinForm" class="join-row" autocomplete="off">
+        <input id="pinInput" class="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+               placeholder="PIN" autocomplete="off" aria-label="Admin PIN">
+        <button id="pinBtn" class="btn" type="submit">Set PIN</button>
+      </form>
+      <div id="adminTools" class="admin-tools" hidden>
+        <button id="lockBtn" class="btn" type="button">Lock counting</button>
+        <button id="adminOut" class="link-btn" type="button">Leave admin mode on this phone</button>
+      </div>
+
+      <label id="renameField" class="field">
         <span>Counter name</span>
         <input id="renameInput" type="text" maxlength="40" enterkeyhint="done" autocomplete="off">
       </label>

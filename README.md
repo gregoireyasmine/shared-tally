@@ -39,6 +39,32 @@ the counter, or reset it to zero.
 "Add to Home Screen" in the phone's browser menu makes it open full-screen
 like an app.
 
+## Admin lock, blocking phones, screen lock
+
+Open the settings (tap the code, or **Invite** in the Google edition) and look
+for **Admin**.
+
+- **Admin PIN.** The first person to set a PIN (4 to 8 digits) becomes the
+  admin. Set it right after creating the counter. Any phone where the PIN is
+  entered gets the admin controls, so it still works if you switch phones.
+- **Lock counting.** Freezes the count for everyone, for example to close it
+  at the end of an event. Nobody can add, subtract or reset until the admin
+  unlocks. Taps a phone had not managed to send yet are kept on that phone
+  and counted when the counter is unlocked.
+- **Block a phone.** In the list of phones, the admin can block one. A blocked
+  phone still sees the count but cannot change anything. What it counted
+  before stays in the total.
+- **Screen lock.** The padlock key next to **−1** locks that one phone's
+  screen against accidental taps (phone in a hand or pocket). Press and hold
+  to unlock. No PIN needed; other phones are not affected.
+
+Limits worth knowing: a blocked phone that clears its browser data comes back
+as a new phone, so blocking stops mistakes and nuisance, not a determined
+person; for that, lock the counter. Without the PIN, anyone with the link can
+still rename the counter and reset it while it is unlocked. After 8 wrong PINs
+in 5 minutes, PIN entry is paused for everyone for a few minutes. There is no
+way to recover a forgotten PIN from the app.
+
 ## What happens when a phone loses signal
 
 Taps are shown immediately and saved on the phone. When the connection comes
@@ -84,7 +110,8 @@ Served over https, the app also keeps the screen awake while counting and uses
 the phone's native share menu.
 
 Anyone who has a counter's code can tap and reset it, so share the code only
-with the people counting.
+with the people counting, and set an admin PIN (see above) to be able to lock
+it or block a phone.
 
 ## Files
 

@@ -46,8 +46,12 @@ function createRoom(name) {
     rev: 0, // bumps on every change, lets clients drop out-of-order updates
     createdAt: now,
     updatedAt: now,
-    devices: new Map(), // deviceId -> { n, label, taps, seq }
+    devices: new Map(), // deviceId -> { n, label, taps, seq, banned }
     clients: new Set(), // open event streams: { res, deviceId }
+    locked: false, // admin froze the count
+    pinSalt: '',
+    pinHash: '', // admin PIN, salted and hashed; empty = no admin yet
+    pinFails: [], // times of recent wrong PINs
   };
   rooms.set(room.code, room);
   scheduleSave();
@@ -59,11 +63,34 @@ function getDevice(room, deviceId, label) {
   let dev = room.devices.get(deviceId);
   if (!dev) {
     if (room.devices.size >= MAX_DEVICES) return null;
-    dev = { n: room.devices.size + 1, label: '', taps: 0, seq: 0 };
+    dev = { n: room.devices.size + 1, label: '', taps: 0, seq: 0, banned: false };
     room.devices.set(deviceId, dev);
   }
-  if (label !== undefined) dev.label = cleanText(label, 24);
+  if (label !== undefined && !dev.banned) dev.label = cleanText(label, 24);
   return dev;
+}
+
+// ---------- admin PIN ----------
+
+const PIN_RE = /^\d{4,8}$/;
+const MAX_PIN_FAILS = 8; // wrong PINs allowed per counter...
+const PIN_WINDOW_MS = 5 * 60 * 1000; // ...within this time
+
+function hashPin(pin, salt) {
+  return crypto.scryptSync(pin, salt, 32).toString('hex');
+}
+
+function pinMatches(room, pin) {
+  if (!room.pinHash || typeof pin !== 'string' || !PIN_RE.test(pin)) return false;
+  const given = Buffer.from(hashPin(pin, room.pinSalt), 'hex');
+  const real = Buffer.from(room.pinHash, 'hex');
+  return given.length === real.length && crypto.timingSafeEqual(given, real);
+}
+
+function tooManyPinFails(room) {
+  const cutoff = Date.now() - PIN_WINDOW_MS;
+  room.pinFails = room.pinFails.filter((t) => t > cutoff);
+  return room.pinFails.length >= MAX_PIN_FAILS;
 }
 
 function cleanText(value, max) {
@@ -79,13 +106,16 @@ function stateFor(room, deviceId) {
   const me = room.devices.get(deviceId);
   const devices = [];
   for (const [id, d] of room.devices) {
-    devices.push({ n: d.n, label: d.label, taps: d.taps, online: online.has(id), you: id === deviceId });
+    devices.push({ n: d.n, label: d.label, taps: d.taps, online: online.has(id), you: id === deviceId, banned: !!d.banned });
   }
   return {
     code: room.code,
     name: room.name,
     count: room.count,
     rev: room.rev,
+    locked: room.locked, // admin froze the count
+    hasPin: !!room.pinHash,
+    banned: !!(me && me.banned), // this phone was blocked by the admin
     ack: me ? me.seq : 0, // highest tap batch from this device already counted
     online: online.size,
     devices,
@@ -127,6 +157,9 @@ function saveNow() {
       rev: r.rev,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
+      locked: r.locked,
+      pinSalt: r.pinSalt,
+      pinHash: r.pinHash,
       devices: [...r.devices].map(([id, d]) => ({ id, ...d })),
     });
   }
@@ -158,6 +191,10 @@ function load() {
         updatedAt: r.updatedAt,
         devices: new Map(r.devices.map(({ id, ...d }) => [id, d])),
         clients: new Set(),
+        locked: !!r.locked,
+        pinSalt: r.pinSalt || '',
+        pinHash: r.pinHash || '',
+        pinFails: [],
       });
     }
   } catch (err) {
@@ -301,7 +338,7 @@ async function handleApi(req, res, url) {
     return json(res, 201, { code: room.code, name: room.name });
   }
 
-  const m = pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{1,12})(?:\/(events|tap|reset|device|rename))?$/);
+  const m = pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{1,12})(?:\/(events|tap|reset|device|rename|admin))?$/);
   if (!m) return json(res, 404, { error: 'Not found' });
   const room = rooms.get(m[1].toUpperCase());
   if (!room) return json(res, 404, { error: 'No counter with that code' });
@@ -353,6 +390,10 @@ async function handleApi(req, res, url) {
       return json(res, 400, { error: 'Bad tap' });
     }
     if (seq > dev.seq) {
+      // 403: the phone should throw these taps away. 423: it should keep them
+      // and send them again once the admin unlocks the counter.
+      if (dev.banned) return json(res, 403, { error: 'This phone is blocked' });
+      if (room.locked) return json(res, 423, { error: 'The counter is locked' });
       dev.seq = seq;
       const next = Math.max(0, room.count + delta); // the count never goes below zero
       dev.taps += next - room.count;
@@ -362,7 +403,13 @@ async function handleApi(req, res, url) {
     return json(res, 200, stateFor(room, body.deviceId));
   }
 
+  if (action === 'admin') return handleAdmin(res, room, dev, body);
+
+  // Everything below changes the counter, so a blocked phone may not do it.
+  if (dev.banned) return json(res, 403, { error: 'This phone is blocked' });
+
   if (action === 'reset') {
+    if (room.locked) return json(res, 423, { error: 'The counter is locked' });
     room.count = 0;
     for (const d of room.devices.values()) d.taps = 0;
     changed(room);
@@ -383,6 +430,55 @@ async function handleApi(req, res, url) {
   }
 
   return json(res, 404, { error: 'Not found' });
+}
+
+// Admin actions. The first PIN set on a counter makes its holder the admin;
+// after that every admin action must carry the PIN.
+//   setPin            choose the PIN (only while none is set)
+//   check             is this PIN right?
+//   lock / unlock     freeze or release the count for everyone
+//   ban / unban       block or unblock one phone, given by its number (n)
+function handleAdmin(res, room, dev, body) {
+  const deviceId = body.deviceId;
+  const op = body.op;
+
+  if (op === 'setPin') {
+    if (room.pinHash) return json(res, 409, { error: 'An admin PIN is already set' });
+    if (dev.banned) return json(res, 403, { error: 'This phone is blocked' });
+    if (typeof body.pin !== 'string' || !PIN_RE.test(body.pin)) {
+      return json(res, 400, { error: 'The PIN must be 4 to 8 digits' });
+    }
+    room.pinSalt = crypto.randomBytes(16).toString('hex');
+    room.pinHash = hashPin(body.pin, room.pinSalt);
+    changed(room);
+    return json(res, 200, stateFor(room, deviceId));
+  }
+
+  if (!room.pinHash) return json(res, 409, { error: 'Set an admin PIN first' });
+  if (tooManyPinFails(room)) return json(res, 429, { error: 'Too many wrong PINs. Try again in a few minutes.' });
+  if (!pinMatches(room, body.pin)) {
+    room.pinFails.push(Date.now());
+    return json(res, 403, { error: 'Wrong PIN' });
+  }
+
+  if (op === 'check') return json(res, 200, stateFor(room, deviceId));
+
+  if (op === 'lock' || op === 'unlock') {
+    room.locked = op === 'lock';
+    changed(room);
+    return json(res, 200, stateFor(room, deviceId));
+  }
+
+  if (op === 'ban' || op === 'unban') {
+    const target = [...room.devices.values()].find((d) => d.n === body.n);
+    if (!target) return json(res, 404, { error: 'No such phone' });
+    if (target === dev && op === 'ban') return json(res, 400, { error: 'You cannot block your own phone' });
+    target.banned = op === 'ban';
+    changed(room);
+    return json(res, 200, stateFor(room, deviceId));
+  }
+
+  return json(res, 400, { error: 'Unknown admin action' });
 }
 
 // ---------- server ----------

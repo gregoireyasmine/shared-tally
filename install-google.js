@@ -5,6 +5,7 @@
 // copy-pasting:
 //
 //   node install-google.js            install, or update after a code change
+//   node install-google.js stop       take the counter offline (its link stops working)
 //   node install-google.js editor     open the script in Google's editor
 //   node install-google.js logout     forget the Google login on this computer
 //
@@ -115,6 +116,18 @@ function openInBrowser(url) {
   } catch { /* the link is printed anyway */ }
 }
 
+function ensureLogin() {
+  step('Checking your Google login (the first run also fetches Google’s tool, give it a moment)');
+  if (!isLoggedIn()) {
+    say('  A browser window will open. Sign in with the Google account that should own');
+    say('  the counter and click Allow. This lets Google’s tool manage your Apps Script');
+    say('  projects from this computer; "node install-google.js logout" undoes it.');
+    clasp(['login']);
+    if (!isLoggedIn()) fail('Google login did not complete. Run the command again to retry.');
+  }
+  say('  Logged in.');
+}
+
 // ---------- commands ----------
 
 function install() {
@@ -125,15 +138,7 @@ function install() {
   }
   fs.mkdirSync(WORK, { recursive: true });
 
-  step('Checking your Google login (the first run also fetches Google’s tool, give it a moment)');
-  if (!isLoggedIn()) {
-    say('  A browser window will open. Sign in with the Google account that should own');
-    say('  the counter and click Allow. This lets Google’s tool manage your Apps Script');
-    say('  projects from this computer; "node install-google.js logout" undoes it.');
-    clasp(['login']);
-    if (!isLoggedIn()) fail('Google login did not complete. Run the command again to retry.');
-  }
-  say('  Logged in.');
+  ensureLogin();
 
   const state = readState();
   const firstTime = !fs.existsSync(path.join(WORK, '.clasp.json'));
@@ -180,6 +185,28 @@ function install() {
   say('');
 }
 
+/** Take the counter offline: its link stops working. The count and the log are kept. */
+function stop() {
+  const state = readState();
+  if (!fs.existsSync(path.join(WORK, '.clasp.json')) || !state.deploymentId) {
+    fail('There is no counter online from this folder, so there is nothing to stop.');
+  }
+  ensureLogin();
+
+  step('Taking the counter offline');
+  const res = clasp(['delete-deployment', state.deploymentId], { capture: true });
+  if (!res.ok) explainFailure(res.out, 'Taking the counter offline');
+  fs.writeFileSync(STATE, JSON.stringify({ stoppedUrl: state.url }, null, 2) + '\n');
+
+  say('\n✔ The counter is offline. This link no longer works:\n');
+  say('    ' + state.url + '\n');
+  say('The count and the log spreadsheet are kept in your Google account.');
+  say('To put it back online, run "node install-google.js". It will get a NEW link');
+  say('(Google does not let a stopped link be reused), and the count carries on from');
+  say('where it was.');
+  say('');
+}
+
 function editor() {
   if (!fs.existsSync(path.join(WORK, '.clasp.json'))) fail('Nothing installed yet. Run: node install-google.js');
   clasp(['open-script']);
@@ -194,6 +221,7 @@ function logout() {
 
 const command = process.argv.slice(2).find((a) => !a.startsWith('-')) || 'install';
 if (command === 'install') install();
+else if (command === 'stop') stop();
 else if (command === 'editor') editor();
 else if (command === 'logout') logout();
-else fail('Unknown command "' + command + '". Use: install (default), editor, logout.');
+else fail('Unknown command "' + command + '". Use: install (default), stop, editor, logout.');

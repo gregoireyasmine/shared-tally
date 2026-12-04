@@ -38,6 +38,10 @@ Afterwards:
 
 - `node install-google.js` again publishes any change you made to the code.
   The link and the count stay the same.
+- `node install-google.js stop` takes the counter offline: its link stops
+  working at once. The count and the log spreadsheet are kept. Running
+  `node install-google.js` afterwards puts it back online under a **new**
+  link (Google does not let a stopped link be reused).
 - `node install-google.js logout` forgets the Google login on this computer.
   The counter keeps working.
 
@@ -81,6 +85,13 @@ The first time the link is opened, a spreadsheet called
 - With no signal, taps are kept on the phone and added when it reconnects.
 - Under **Invite** you can name this phone (e.g. "North door"), rename the
   counter (the spreadsheet is renamed to match), and reset the count.
+- Under **Invite > Admin**, set an admin PIN straight after installing. With
+  the PIN you can **lock counting** for everyone and **block a phone**. The
+  padlock key next to **−1** is a separate, per-phone screen lock against
+  accidental taps. The main [README](../README.md) explains all three and
+  their limits. Locks and blocks are written to the log as their own rows.
+- To pause counting but keep the link, use the admin lock. To take the
+  counter offline altogether, use `node install-google.js stop`.
 
 ## The log spreadsheet
 
@@ -97,9 +108,10 @@ single row (e.g. Change = 3). A reset is logged as its own row.
 
 ## Good to know
 
-- Anyone who has the counter link can tap, rename and reset. Share it only
-  with the people counting. To cut off access, use
-  **Deploy > Manage deployments > Archive**.
+- Anyone who has the counter link can tap, rename and reset (unless the admin
+  has locked it or blocked their phone). Share it only with the people
+  counting. To cut off access for everyone, run `node install-google.js stop`,
+  or in Google's editor use **Deploy > Manage deployments > Archive**.
 - A grey Google banner ("This application was created by a Google Apps Script
   user") appears above the counter. It cannot be removed.
 - If a phone shows "Sorry, unable to open the file at this time", its browser
