@@ -1,0 +1,14 @@
+{
+  "name": "Shared Tally",
+  "short_name": "Tally",
+  "description": "One tap counter, shared live across several phones.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f3efe6",
+  "theme_color": "#f3efe6",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

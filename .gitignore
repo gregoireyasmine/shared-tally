@@ -1,0 +1,11 @@
+# Saved counters (created by server.js; contains device ids)
+data/
+
+# Created by install-google.js: which Google project and link are yours
+google-sheet/.project/
+google-sheet/.install-state.json
+
+node_modules/
+.claude/
+.DS_Store
+*.log

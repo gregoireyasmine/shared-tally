@@ -1,0 +1,13 @@
+{
+  "name": "shared-tally",
+  "version": "1.0.0",
+  "description": "A tap counter shared live across several phones",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Shared Tally</title>
+  <meta name="description" content="One tap counter, shared live across several phones.">
+  <meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141310" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Tally">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+  <!-- Home: start a counter or join one -->
+  <main id="home" class="view home" hidden>
+    <header class="home-head">
+      <div class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      <h1>Shared Tally</h1>
+      <p>One counter, many phones. Everyone taps, everyone sees the same number.</p>
+    </header>
+
+    <form id="createForm" class="card" autocomplete="off">
+      <label for="newName">Start a counter</label>
+      <input id="newName" type="text" maxlength="40" placeholder="Name, e.g. Main entrance" enterkeyhint="go">
+      <button class="btn primary" type="submit">Create counter</button>
+    </form>
+
+    <form id="joinForm" class="card" autocomplete="off">
+      <label for="joinCode">Join with a code</label>
+      <div class="join-row">
+        <input id="joinCode" class="code-input" type="text" maxlength="5" placeholder="ABCDE"
+               autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <button class="btn" type="submit">Join</button>
+      </div>
+      <p id="joinError" class="error" role="alert" hidden></p>
+    </form>
+
+    <section id="recent" class="recent" hidden>
+      <h2>Recent on this phone</h2>
+      <ul id="recentList"></ul>
+    </section>
+  </main>
+
+  <!-- Counter -->
+  <main id="counter" class="view counter" hidden>
+    <header class="bar">
+      <button id="backBtn" class="icon-btn" type="button" aria-label="Leave counter">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="bar-title">
+        <h1 id="roomName">&nbsp;</h1>
+        <p id="status" class="status" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="statusText">Connecting…</span></p>
+      </div>
+      <button id="inviteBtn" class="code-chip" type="button" aria-label="Invite phones and settings">
+        <span id="codeChip"></span>
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM18 18h2v2h-2zM18 14h2M14 19v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <section class="readout" aria-live="off">
+      <output id="count" class="count" aria-label="Total count">–</output>
+      <p id="mine" class="mine">&nbsp;</p>
+    </section>
+
+    <section class="pad">
+      <button id="plusBtn" class="tap" type="button" aria-label="Add one">
+        <span class="tap-face"><span class="tap-plus" aria-hidden="true">+1</span><span class="tap-hint">Tap anywhere here</span></span>
+      </button>
+      <button id="minusBtn" class="minus" type="button" aria-label="Subtract one">
+        <span aria-hidden="true">−1</span><small>exit / undo</small>
+      </button>
+    </section>
+  </main>
+
+  <!-- Counter not found -->
+  <main id="gone" class="view home" hidden>
+    <header class="home-head">
+      <h1>Counter not found</h1>
+      <p>There is no counter with the code <strong id="goneCode"></strong>. It may have been mistyped, or it expired.</p>
+    </header>
+    <button id="goneHome" class="btn primary" type="button">Back to start</button>
+  </main>
+
+  <!-- Invite / settings sheet -->
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close></div>
+    <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <header class="sheet-head">
+        <h2 id="sheetTitle">Add another phone</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+
+      <div class="invite">
+        <div id="qr" class="qr" role="img" aria-label="QR code to join this counter"></div>
+        <div class="invite-text">
+          <p class="invite-step">Scan with the other phone's camera, or open this site and enter</p>
+          <p id="sheetCode" class="big-code"></p>
+          <button id="shareBtn" class="btn" type="button">Share link</button>
+        </div>
+      </div>
+      <p id="shareUrl" class="share-url"></p>
+      <p id="localHint" class="hint" hidden>This page is open on <b>localhost</b>, which other phones can't reach. The QR code uses this computer's Wi-Fi address instead; phones must be on the same network.</p>
+
+      <label class="field">
+        <span>This phone's name</span>
+        <input id="labelInput" type="text" maxlength="24" placeholder="e.g. North door" enterkeyhint="done" autocomplete="off">
+      </label>
+
+      <h3>Phones on this counter</h3>
+      <ul id="deviceList" class="devices"></ul>
+
+      <label class="field">
+        <span>Counter name</span>
+        <input id="renameInput" type="text" maxlength="40" enterkeyhint="done" autocomplete="off">
+      </label>
+
+      <button id="resetBtn" class="btn danger" type="button">Reset count to 0</button>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="/lib/qrcode.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
